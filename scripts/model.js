@@ -26,7 +26,9 @@ export function normalizeLayout(saved,customIds=[]) {
   const extras=[...new Set([...customIds,...Object.keys(saved?.widths??{}),...(Array.isArray(saved?.order)?saved.order:[]),...(Array.isArray(saved?.pages)?saved.pages:[]).flatMap(p=>Object.keys(p??{}))])].filter(isCustomSection);
   const base = defaultLayout(extras),keys=[...Object.keys(SECTIONS),...extras];
   if (!saved || ![1,2,3].includes(saved.version)) return base;
-  const legacy=saved.version===1,result={...base,...clone(saved),version:3};
+  // Rebuild page arrays below. Cloning every saved slot first doubles the work.
+  const {pages, ...metadata}=saved;
+  const legacy=saved.version===1,result={...base,...clone(metadata),version:3};
   const migratePage=p=>Object.fromEntries(keys.map(key=>{
     const n=72;
     const slots=Array(n).fill(null),oldColumns=key==='items'?4:6;
@@ -36,7 +38,7 @@ export function normalizeLayout(saved,customIds=[]) {
     }
     return [key,slots];
   }));
-  result.pages=Array.from({length:PAGE_COUNT},(_,i)=>migratePage(saved.pages?.[i]));
+  result.pages=Array.from({length:PAGE_COUNT},(_,i)=>migratePage(pages?.[i]));
   // Keep any pages beyond the new ten-page limit in flags rather than discarding assignments.
   if(saved.pages?.length>PAGE_COUNT)result.archivedPages=[...(saved.archivedPages??[]),...saved.pages.slice(PAGE_COUNT).map(migratePage)];
   result.page=Math.max(0,Math.min(PAGE_COUNT-1,Math.trunc(Number(saved.page)||0)));
@@ -59,9 +61,10 @@ export function resizeSections(widths,order,key,delta) {
   next[key]+=change;if(neighbor)next[neighbor]=Math.max(minimum,Math.min(maximum,widths[neighbor]-change));
   return next;
 }
+export const isBarItem = item => ['weapon','feat','spell','consumable','equipment','tool','loot','container'].includes(item?.type);
 export function matchesItem(item, section, hand=0) {
   if (!item) return false;
-  if (isCustomSection(section)) return ['weapon','feat','spell','consumable','equipment','tool','loot','container'].includes(item.type);
+  if (isCustomSection(section)) return isBarItem(item);
   if (section === "features") return item.type === "feat";
   if (section === "spells") return item.type === "spell";
   if (section === "items") return ["consumable","equipment","tool","loot","container"].includes(item.type);

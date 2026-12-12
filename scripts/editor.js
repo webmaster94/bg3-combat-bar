@@ -1,5 +1,6 @@
 import {layoutDocument} from './layout-storage.js';
-import {SECTION_COLUMNS as C,escapeHTML as esc,matchesItem} from './model.js';
+import {canDrop,isMacro,macroPreview} from './assignments.js';
+import {SECTION_COLUMNS as C,escapeHTML as esc} from './model.js';
 import {layout,editLayout} from './state.js';
 import {choose,confirm} from './dialogs.js';
 import {sectionName,characterPreferences} from './sections.js';
@@ -18,20 +19,23 @@ export class BarEditor{
   async finish(ctx){await editLayout(ctx,d=>{d.locked=true;});this.reset();this.bar.schedule();}
   preferences(ctx){if(!layout(ctx).locked)return characterPreferences(ctx);}
   toggle(ctx,ref){
-    if(layout(ctx).locked)return;
-    const refs=expandGroups(layout(ctx),[ref]),keys=new Set(refs.map(slotKey)),selected=new Set(this.selected.map(slotKey));
-    this.selected=refs.every(r=>selected.has(slotKey(r)))?this.selected.filter(r=>!keys.has(slotKey(r))):expandGroups(layout(ctx),[...this.selected,...refs]);
+    const data=layout(ctx);
+    if(data.locked)return;
+    const refs=expandGroups(data,[ref]),keys=new Set(refs.map(slotKey)),selected=new Set(this.selected.map(slotKey));
+    this.selected=refs.every(r=>selected.has(slotKey(r)))?this.selected.filter(r=>!keys.has(slotKey(r))):expandGroups(data,[...this.selected,...refs]);
     this.paint();
   }
   paint(){
     const keys=new Set(this.selected.map(slotKey));this.bar.root?.classList.toggle('is-editing',this.active);
-    this.bar.root?.querySelectorAll('[data-slot]').forEach(b=>{const selectable=!['melee','ranged'].includes(b.dataset.slot.split(':')[0]);b.classList.toggle('is-selected',keys.has(b.dataset.slot));b.draggable=!!b.dataset.item||(this.active&&keys.has(b.dataset.slot));if(selectable&&this.active)b.setAttribute('aria-pressed',String(keys.has(b.dataset.slot)));else b.removeAttribute('aria-pressed');});
+    this.bar.root?.querySelectorAll('[data-slot]').forEach(b=>{const selectable=!['melee','ranged'].includes(b.dataset.slot.split(':')[0]);b.classList.toggle('is-selected',keys.has(b.dataset.slot));b.draggable=!!(b.dataset.item||b.dataset.macro)||(this.active&&keys.has(b.dataset.slot));if(selectable&&this.active)b.setAttribute('aria-pressed',String(keys.has(b.dataset.slot)));else b.removeAttribute('aria-pressed');});
   }
   decorate(ctx,data,section){
     const groups=data.widths[section.dataset.section]===0?[]:groupsFor(data).filter(g=>g.section===section.dataset.section),geometry=rowGeometry(groups,data.rows),colors=groupColors(groups);
     const grid=section.querySelector('.bg3-grid'),viewport=section.querySelector('.bg3-viewport');if(!grid)return;
     viewport.style.height=`${geometry.height}px`;grid.style.height=`${geometry.height}px`;
-    grid.querySelectorAll('.bg3-slot-wrap').forEach((el,i)=>{el.style.left=`${i%C*44}px`;el.style.top=`${geometry.slotTop(Math.floor(i/C))}px`;});
+    grid.querySelectorAll('.bg3-slot-wrap').forEach(el=>{
+      const i=Number(el.firstElementChild.dataset.slot.split(':')[1]);
+      el.style.left=`${i%C*44}px`;el.style.top=`${geometry.slotTop(Math.floor(i/C))}px`;});
     for(const group of groups){
       const b=groupBounds(group.slots);if(b.row>=data.rows)continue;
       const frame=document.createElement('div');frame.className='bg3-group-frame';frame.style.cssText=`left:${b.col*44}px;top:${geometry.slotTop(b.row)}px;width:${(b.lastCol-b.col+1)*44-2}px;height:${geometry.slotTop(b.lastRow)-geometry.slotTop(b.row)+42}px`;grid.append(frame);
@@ -84,9 +88,9 @@ export class BarEditor{
     await editLayout(ctx,async d=>{
       const plan=planTransfer(d,refs,target);
       if(d.locked&&plan.groups.some(moved=>groupsFor(d,plan.page).some(g=>g.id!==moved.id&&g.section===moved.section&&g.slots.some(i=>moved.slots.includes(i)))))throw Error('Enter Build mode to replace another group.');
-      for(const e of plan.entries)if(e.itemId&&!matchesItem(ctx.actor.items.get(e.itemId),e.to.section))throw Error('One or more icons do not fit the destination section.');
+      for(const e of plan.entries)if(e.itemId&&e.from.section!==e.to.section&&!canDrop(ctx,e.itemId,e.to.section))throw Error('One or more icons do not fit the destination section.');
       if(plan.collisions.length){
-        const names=plan.collisions.map(r=>`<li>${esc(ctx.actor.items.get(r.itemId)?.name??'Missing item')} · ${esc(sectionName(r.section,ctx))}, row ${Math.floor(r.index/C)+1}, column ${r.index%C+1}</li>`).join('');
+        const names=plan.collisions.map(r=>`<li>${esc(isMacro(r.itemId)?macroPreview(r.itemId)?.name??'Missing Macro':ctx.actor.items.get(r.itemId)?.name??'Missing item')} · ${esc(sectionName(r.section,ctx))}, row ${Math.floor(r.index/C)+1}, column ${r.index%C+1}</li>`).join('');
         if(!await confirm('Replace assigned icons?',`<p>Moving to page ${plan.page+1} will displace these assignments:</p><ul>${names}</ul><p>The items remain on the character sheet.</p>`,'Replace Icons'))return;
       }
       applyTransfer(d,plan);this.selected=[];
@@ -97,9 +101,11 @@ export class BarEditor{
     this.closeMenu();this.bar.hideTooltip();this.bar.activities.close();
     const weapon=['melee','ranged'].includes(section);
     const refs=weapon?[ref]:expandGroups(data,this.active&&this.selected.some(r=>slotKey(r)===slotKey(ref))?this.selected:[ref]);
-    if(!button.dataset.item&&!refs.some(r=>data.pages[data.page]?.[r.section]?.[r.index]))return event.preventDefault();
+    if(!button.dataset.item&&!button.dataset.macro&&!refs.some(r=>data.pages[data.page]?.[r.section]?.[r.index]))return event.preventDefault();
     this.endDrag();const drag=this.drag={ctx,page:data.page,refs,anchor:ref,weapon,loadout:Number(button.dataset.loadoutIndex),handled:false};
-    event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',JSON.stringify({type:'Item',uuid:ctx.actor.items.get(button.dataset.item)?.uuid,bg3:{owner:ctx.document.uuid,page:data.page,slot:button.dataset.slot,loadout:button.dataset.loadoutIndex}}));
+    const macro=button.dataset.macro;
+    const payload=macro?{type:'Macro',uuid:macro}:{type:'Item',uuid:ctx.actor.items.get(button.dataset.item)?.uuid};
+    event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',JSON.stringify(payload));
     const abort=this.dragAbort=new AbortController();
     document.addEventListener('dragover',e=>{if(!this.bar.root?.contains(e.target)){e.preventDefault();e.dataTransfer.dropEffect='move';}},{capture:true,signal:abort.signal});
     document.addEventListener('drop',e=>{
@@ -116,14 +122,22 @@ export class BarEditor{
   async drop(ctx,button,event){
     const drag=this.drag;if(!drag||drag.ctx.document.uuid!==ctx.document.uuid)return false;
     event.preventDefault();event.stopPropagation();drag.handled=true;
+    this.endDrag();
+    const data=layout(ctx);
     const [section,index]=button.dataset.slot.split(':');
-    if(!drag.weapon&&['melee','ranged'].includes(section)&&(drag.refs.length>1||groupsFor(layout(ctx)).some(g=>g.slots.some(i=>drag.refs.some(r=>r.section===g.section&&r.index===i))))){this.endDrag();throw Error('Move groups within the item, spell, feature, or custom sections.');}
-    if(!drag.weapon&&!['melee','ranged'].includes(section)){
-      if(layout(ctx).page!==drag.page){this.endDrag();throw Error('The page changed during dragging. Try again.');}
-      const grouped=groupsFor(layout(ctx)).some(g=>g.slots.some(i=>drag.refs.some(r=>r.section===g.section&&r.index===i)));
-      if(drag.refs.length>1||grouped){await this.transfer(ctx,drag.refs,{anchor:drag.anchor,destination:{section,index:Number(index)}});this.endDrag();return true;}
+    if(!drag.weapon){
+      if(data.page!==drag.page)throw Error('The page changed during dragging. Try again.');
+      const grouped=groupsFor(data).some(g=>g.slots.some(i=>drag.refs.some(r=>r.section===g.section&&r.index===i)));
+      if(drag.refs.length>1||grouped){
+        if(['melee','ranged'].includes(section))throw Error('Move groups within the item, spell, feature, or custom sections.');
+        await this.transfer(ctx,drag.refs,{anchor:drag.anchor,destination:{section,index:Number(index)}});
+        return true;
+      }
     }
-    this.endDrag();return false; // Preserve the ordinary one-slot swap behavior.
+    const {anchor,loadout,page}=drag;
+    const id=(drag.weapon?data.weapons[anchor.section][loadout]:data.pages[page][anchor.section])[anchor.index];
+    if(id)await this.bar.assignItem(ctx,button,id,{owner:ctx.document.uuid,slot:slotKey(anchor),loadout,page});
+    return true;
   }
   endDrag(){this.dragAbort?.abort();this.dragAbort=null;this.drag=null;}
 }

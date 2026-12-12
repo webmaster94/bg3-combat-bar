@@ -102,5 +102,4 @@ export function registerSectionSettings(refresh){
   class CustomSections extends SectionManager{constructor(options={}){super(false,options);}}
   game.settings.registerMenu(ID,'defaultSectionsMenu',{name:'Global Default Sections',label:'Global Default Sections',hint:'Create shared sections, or hide them until they are ready.',icon:'fa-solid fa-layer-group',type:DefaultSections,restricted:true});
   game.settings.registerMenu(ID,'customSectionsMenu',{name:'Global Custom Sections',label:'Global Custom Sections',hint:'Create global personal sections for all your characters. Character-specific sections are in the bar Preferences.',icon:'fa-solid fa-table-cells',type:CustomSections,restricted:false});
-  Hooks.on('updateUser',user=>{if(user.id===game.user.id)refresh();});
 }

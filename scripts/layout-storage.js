@@ -11,7 +11,8 @@ export function layoutDocument(ctx){return usesSharedBar(ctx)?representedActor(c
 // Embedded IDs inherited from the represented Actor identify the corresponding
 // item on each synthetic Actor. Never execute an item on the template Actor.
 export function droppedItem(ctx,item){
-  if(item?.actor?.uuid===ctx.actor.uuid)return item;
+  if(!item?.actor || (item.documentName && item.documentName!=='Item'))return null;
+  if(item.actor.uuid===ctx.actor.uuid)return item;
   if(item?.actor?.uuid===representedActor(ctx)?.uuid)return ctx.actor.items.get(item.id);
   return null;
 }

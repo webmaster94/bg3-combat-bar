@@ -11,13 +11,15 @@ export function pickerGroup(item){
   return inventoryGroups[item.type]??'Other Items';
 }
 export function pickerEntries(items,{category='items',query='',filters=[],sort='name',actor}={}){
+  const search=query.toLocaleLowerCase();
   const activation=filters.filter(f=>['action','bonus','reaction'].includes(f));
   const entries=items.filter(i=>{
-    if(pickerCategory(i)!==category||!i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))return false;
-    const acts=itemActivities(i);
+    if(pickerCategory(i)!==category||!i.name.toLocaleLowerCase().includes(search))return false;
+    const acts=activation.length||filters.includes('concentration')?itemActivities(i):[];
     if(activation.length&&!acts.some(a=>activation.includes(a.activation?.type))&&!activation.includes(i.system.activation?.type))return false;
     if(filters.includes('equipped')&&!i.system.equipped)return false;
     if(filters.includes('concentration')&&!i.system.properties?.has?.('concentration')&&!acts.some(a=>a.duration?.concentration))return false;
+    if(!filters.includes('available')&&!filters.includes('prepared'))return true;
     const state=itemState(i,null,actor);
     if(filters.includes('available')&&state.unavailable)return false;
     if(filters.includes('prepared')&&state.reasons.includes('Not prepared'))return false;
@@ -29,19 +31,34 @@ export function pickerEntries(items,{category='items',query='',filters=[],sort='
 }
 
 // All assignment and resource pickers use this renderer and the same filtering model.
-export async function pickItem(ctx,title,predicate,{allowClear=true,emptyText='No matching items on this character.',category='all'}={}){
-  const items=ctx.actor.items.filter(predicate),tabs=category==='all';
-  let selected,current=tabs?'items':category,query='',sort='name';
+export async function pickItem(ctx,title,predicate,{allowClear=true,allowMacros=false,emptyText='No matching items on this character.',category='all'}={}){
+  const items=ctx.actor.items.filter(predicate),tabs=category==='all'?['items','spells','features']:[category];
+  if(allowMacros)tabs.push('macros');
+  let selected,current=tabs[0],query='',sort='name';
   const filters={items:new Set(),spells:new Set(),features:new Set()},collapsed=new Set();
   await foundry.applications.api.DialogV2.wait({
     window:{title},position:{width:650},classes:['bg3-app','bg3-picker'],modal:true,rejectClose:false,
-    content:`${tabs?'<nav class="bg3-picker-tabs" aria-label="Item types">'+['items','spells','features'].map(k=>`<button type="button" data-picker-tab="${k}" aria-pressed="${k===current}">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')+'</nav>':''}<div class="bg3-picker-search"><input type="search" placeholder="Search this character…" aria-label="Search items"><select aria-label="Sort items"><option value="name">Name</option><option value="sheet">Sheet order</option></select><button type="button" data-collapse aria-label="Collapse all groups"><i class="fa-solid fa-angles-up" inert></i></button></div><div class="bg3-picker-filters" aria-label="Filters"></div><div class="bg3-item-list"></div>`,
-    buttons:[...(allowClear?[{action:'clear',label:'Clear slot',callback:()=>{selected=null;}}]:[]),{action:'cancel',label:'Cancel'}],
+    content:`${tabs.length>1?'<nav class="bg3-picker-tabs" aria-label="Item types">'+tabs.map(k=>`<button type="button" data-picker-tab="${k}" aria-pressed="${k===current}">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')+'</nav>':''}<div class="bg3-picker-search"><input type="search" placeholder="Search this character…" aria-label="Search items"><select aria-label="Sort items"><option value="name">Name</option><option value="sheet">Sheet Order</option></select><button type="button" data-collapse aria-label="Collapse all groups"><i class="fa-solid fa-angles-up" inert></i></button></div><div class="bg3-picker-filters" aria-label="Filters"></div><div class="bg3-item-list"></div>`,
+    buttons:[...(allowClear?[{action:'clear',label:'Clear Slot',callback:()=>{selected=null;}}]:[]),{action:'cancel',label:'Cancel'}],
     render:(_event,app)=>{
       const root=app.element,list=root.querySelector('.bg3-item-list');
       const draw=()=>{
         root.querySelectorAll('[data-picker-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pickerTab===current));
         const toolbar=root.querySelector('.bg3-picker-filters');
+        const macros=current==='macros';
+        root.querySelector('input[type="search"]').placeholder=macros?'Search macros…':'Search this character…';
+        root.querySelector('select').hidden=macros;
+        root.querySelector('[data-collapse]').hidden=macros;
+        if(macros){
+          toolbar.replaceChildren();
+          const search=query.toLocaleLowerCase();
+          const available=game.macros.filter(m=>m.canExecute&&m.name.toLocaleLowerCase().includes(search));
+          list.innerHTML=available.sort((a,b)=>a.name.localeCompare(b.name)).map(m=>
+            `<button type="button" data-macro-uuid="${esc(m.uuid)}"><img src="${esc(m.img)}" alt=""><span class="bg3-picker-name">${esc(m.name)}</span><small>${m.type==='chat'?'Chat':'Script'}</small></button>`
+          ).join('')||'<p>No matching macros available.</p>';
+          list.querySelectorAll('[data-macro-uuid]').forEach(b=>b.onclick=()=>{selected=b.dataset.macroUuid;app.close();});
+          return;
+        }
         toolbar.innerHTML=pickerFilters[current].map(([id,label])=>`<button type="button" data-filter="${id}" aria-pressed="${filters[current].has(id)}">${label}</button>`).join('');
         toolbar.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{const set=filters[current],id=b.dataset.filter;set.has(id)?set.delete(id):set.add(id);draw();});
         const groups=pickerEntries(items,{category:current,query,filters:[...filters[current]],sort,actor:ctx.actor});
@@ -54,7 +71,7 @@ export async function pickItem(ctx,title,predicate,{allowClear=true,emptyText='N
       };
       root.querySelector('input[type="search"]').oninput=e=>{query=e.target.value;draw();};
       root.querySelector('select').onchange=e=>{sort=e.target.value;draw();};
-      root.querySelectorAll('[data-picker-tab]').forEach(b=>b.onclick=()=>{current=b.dataset.pickerTab;draw();});
+      root.querySelectorAll('[data-picker-tab]').forEach(b=>b.onclick=()=>{current=b.dataset.pickerTab;query='';root.querySelector('input[type="search"]').value='';list.scrollTop=0;draw();});
       root.querySelector('[data-collapse]').onclick=e=>{const groups=[...list.querySelectorAll('details')],close=groups.some(d=>d.open);groups.forEach(d=>{d.open=!close;});e.currentTarget.setAttribute('aria-label',close?'Expand all groups':'Collapse all groups');};
       draw();
     }

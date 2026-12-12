@@ -1,3 +1,4 @@
+import {isGear} from './assignments.js';
 import {ID, normalizeLayout, turnKey, freshEconomy, spendEconomy} from "./model.js";
 import {sectionDefinitions,normalizeSections} from './sections.js';
 import {layoutDocument,usesSharedBar,canOverrideBar,representedActor} from './layout-storage.js';
@@ -22,7 +23,7 @@ export async function editLayout(ctx, change) {
   const owner=layoutDocument(ctx);
   return serial(owner.uuid, async () => {
     if(layoutDocument(ctx).uuid!==owner.uuid)throw Error('The bar source changed. Try again.');
-    const shared=readLayout(ctx),data=layout(ctx),previous=structuredClone(data.resources);await change(data);
+    const shared=usesSharedBar(ctx)?readLayout(ctx):null,data=layout(ctx),previous=structuredClone(data.resources);await change(data);
     if(layoutDocument(ctx).uuid!==owner.uuid)throw Error('The bar source changed. Try again.');
     data.resources.forEach((r,i)=>{if(!r.itemId)r.id??=previous[i]?.id??`counter-${globalThis.foundry?.utils?.randomID?.()??Math.random().toString(36).slice(2)}`;});
     if(!usesSharedBar(ctx)){await owner.setFlag(ID,'layout',data);return data;}
@@ -150,7 +151,7 @@ export function isTurn(ctx) {
 export async function equipLoadout(ctx,data,type,index) {
   const selected = new Set(data.weapons[type][index].filter(Boolean));
   const managed = new Set(Object.values(data.weapons).flat(2).filter(Boolean));
-  const updates = [...managed].map(id => ctx.actor.items.get(id)).filter(Boolean)
+  const updates = [...managed].map(id => ctx.actor.items.get(id)).filter(isGear)
     .filter(item => item.system.equipped !== selected.has(item.id))
     .map(item => ({_id:item.id,"system.equipped":selected.has(item.id)}));
   if (updates.length) await ctx.actor.updateEmbeddedDocuments("Item",updates);

@@ -1,3 +1,4 @@
+import {isMacro,macroSlot,runMacro,resolveMacro,canDrop,isGear,isLoadout} from './assignments.js';
 import {canOverrideBar,hasCustomBar,droppedItem} from './layout-storage.js';
 import {TokenControls,tokenName,renameFromBar} from './token-controls.js';
 import {BarEditor} from './editor.js';
@@ -36,26 +37,26 @@ export class CombatBar {
     if(this.macroMode){this.swap=document.createElement("button");this.swap.className="bg3-return";this.swap.title="Return to BG3 Combat Bar";this.swap.innerHTML=`${icon("swords")} Combat bar`;this.swap.onclick=()=>{this.macroMode=false;this.render();};document.body.append(this.swap);return;}
     const ctx=this.ctx,data=layout(ctx),actor=ctx.actor,hp=actor.system.attributes.hp,frac=Math.max(0,Math.min(1,(hp.value??0)/(hp.max||1)));
     this.editor.sync(ctx,data);
-    const displayName=tokenName(ctx);
+    const displayName=tokenName(ctx),pools=classResources(actor);
     const root=this.root=document.createElement("section");root.id="bg3-combat-bar";root.dataset.tokenContext=ctx.token?.uuid??'';root.setAttribute("aria-label",`BG3 Combat Bar: ${displayName}`);
     root.classList.toggle("is-locked",data.locked);root.style.setProperty("--bg3-scale",game.settings.get(ID,"scale"));
     root.style.setProperty("--rows",data.rows);root.style.setProperty("--offset-x",`${data.offset.x}px`);root.style.setProperty("--offset-y",`${data.offset.y}px`);
     root.innerHTML=`<div class="bg3-main"><div class="bg3-portrait-wrap"><div class="bg3-identity"><button class="bg3-drag-bar" data-command="move" aria-label="Drag Combat Bar" title="Drag Combat Bar">◆</button>${data.locked?`<span class="bg3-actor-name" title="${esc(displayName)}">${esc(displayName)}</span>`:`<input class="bg3-actor-name" data-token-name aria-label="Token Name" title="Edit Token Name" value="${esc(displayName)}" maxlength="128">`}</div><button class="bg3-portrait" data-command="sheet" title="Open Character Sheet" style="--hp:${frac*100}%;--damage:${(1-frac)*100}%"><img src="${esc(actor.img)}" alt="${esc(actor.name)}"><span class="bg3-health-fill"></span><span class="bg3-health">${hp.value??0}<small> / ${hp.max??0}</small></span>${hp.temp>0?`<span class="bg3-temp">+${hp.temp}</span>`:""}</button><button class="bg3-checks" data-command="checks" aria-label="Skills and Saving Throws" title="Skills and Saving Throws">${icon("d20")}</button>${this.tokenControls.buttons(ctx)}</div>
-      ${this.weapons(ctx,data)}<div class="bg3-action-frame"><div class="bg3-resource-crown"><div class="bg3-resources" data-resource-drop>${this.resources(ctx,data)}</div></div><div class="bg3-sections">${visibleSectionOrder(data,ctx).map(section=>this.section(ctx,data,section)).join("")}</div>
-      <nav class="bg3-controls" aria-label="Bar controls"><div class="bg3-control-column"><small>Page</small><button data-command="next" aria-label="Next Page" title="Next Page">▴</button><span>${data.page+1}/${PAGE_COUNT}</span><button data-command="previous" aria-label="Previous Page" title="Previous Page">▾</button></div><div class="bg3-control-column"><small>Rows</small><button data-command="moreRows" aria-label="Add Row" title="Add Row" ${data.rows>=MAX_ROWS||data.locked?'disabled':''}>+</button><span>${data.rows}</span><button data-command="fewerRows" aria-label="Remove Row" title="Remove Row" ${data.rows<=2||data.locked?'disabled':''}>−</button></div>${data.locked?'':`<div class="bg3-preferences"><small>Preferences</small><button data-command="preferences" aria-label="Character Preferences" title="Character Preferences"><i class="fa-solid fa-gear"></i></button>${this.barSourceControl(ctx)}</div>`}<div class="bg3-control-bottom"><button class="bg3-mode-toggle" data-command="toggleMode" aria-label="${data.locked?"Switch to Build Mode":"Switch to Play Mode"}" title="${data.locked?"Switch to Build Mode":"Switch to Play Mode"}">${icon(data.locked?"build":"play")}</button><button data-command="macros" title="Show Foundry Macro Bar" aria-label="Show Foundry Macro Bar">▦</button></div></nav></div>
+      ${this.weapons(ctx,data)}<div class="bg3-action-frame"><div class="bg3-resource-crown"><div class="bg3-resources" data-resource-drop>${this.resources(ctx,data,pools)}</div></div><div class="bg3-sections">${visibleSectionOrder(data,ctx).map(section=>this.section(ctx,data,section)).join("")}</div>
+      <nav class="bg3-controls" aria-label="Bar controls"><div class="bg3-control-column"><small>Page</small><button data-command="next" aria-label="Next Page" title="Next Page">▴</button><span>${data.page+1}/${PAGE_COUNT}</span><button data-command="previous" aria-label="Previous Page" title="Previous Page">▾</button></div><div class="bg3-control-column"><small>Rows</small><button data-command="moreRows" aria-label="Add Row" title="Add Row" ${data.rows>=MAX_ROWS||data.locked?'disabled':''}>+</button><span>${data.rows}</span><button data-command="fewerRows" aria-label="Remove Row" title="Remove Row" ${data.rows<=2||data.locked?'disabled':''}>−</button></div>${data.locked?'':`<div class="bg3-preferences"><small>Preferences</small><button data-command="preferences" aria-label="Character Preferences" title="Character Preferences"><i class="fa-solid fa-gear"></i></button>${this.barSourceControl(ctx,data)}</div>`}<div class="bg3-control-bottom"><button class="bg3-mode-toggle" data-command="toggleMode" aria-label="${data.locked?"Switch to Build Mode":"Switch to Play Mode"}" title="${data.locked?"Switch to Build Mode":"Switch to Play Mode"}">${icon(data.locked?"build":"play")}</button><button data-command="macros" title="Show Foundry Macro Bar" aria-label="Show Foundry Macro Bar">▦</button></div></nav></div>
       <button class="bg3-end-turn ${isTurn(ctx)?"is-turn":""}" data-command="endTurn" ${isTurn(ctx)?"":"disabled"} aria-label="End Turn">${icon("hourglass")}<small>End Turn</small></button><button class="bg3-rest" data-command="rest" title="Short or Long Rest" aria-label="Rest">${icon("rest")}</button></div>`;
-    document.body.append(root);this.paintResources();this.applyScale();this.bind(ctx,data);
+    document.body.append(root);this.bind(ctx,data,pools);
     root.querySelectorAll('[data-section]').forEach(section=>this.editor.decorate(ctx,data,section));this.editor.paint();this.paintResources();this.applyScale();
     if(focusedName&&focusedName.token===ctx.token?.uuid&&!data.locked){const input=root.querySelector('[data-token-name]');if(input){input.value=focusedName.value;input.focus();input.setSelectionRange(focusedName.start,focusedName.end);}}
     this.effectsDock=new EffectsDock(this,ctx);this.effectsDock.render().catch(error=>console.error(`${ID} | effects`,error));
   }
-  barSourceControl(ctx){
-    if(!canOverrideBar(ctx)||layout(ctx).locked)return '';
+  barSourceControl(ctx,data=layout(ctx)){
+    if(!canOverrideBar(ctx)||data.locked)return '';
     const custom=hasCustomBar(ctx),saved=!!ctx.token.getFlag(ID,'layout');
     return `<button data-command="customBar" aria-label="${custom?'Use Shared Bar':'Customize This Token'}" title="${custom?'Use Shared Bar':saved?'Restore Saved Custom Bar':'Customize This Token'}" aria-pressed="${custom}"><i class="fa-solid ${custom?'fa-link':'fa-code-branch'}" inert></i></button><small class="bg3-bar-source">${custom?'Custom':'Shared'}</small>`;
   }
-  resources(ctx,data){
-    const e=economy(ctx),spells=ctx.actor.system.spells??{},pools=classResources(ctx.actor),hasSpellSlots=Object.values(spells).some(s=>Number(s.max)>0);
+  resources(ctx,data,pools=classResources(ctx.actor)){
+    const e=economy(ctx),spells=ctx.actor.system.spells??{},hasSpellSlots=Object.values(spells).some(s=>Number(s.max)>0);
     let html=`<div class="bg3-economy-resources">${[['action','Action','●'],['bonus','Bonus Action','▲'],['reaction','Reaction','↶']].map(([key,name,symbol])=>`<button class="bg3-resource ${key} ${e[key]?'':'spent'}" data-economy="${key}" aria-label="${name}: ${e[key]} remaining" title="${name} · click to spend, right-click to restore"><i>${symbol}</i><span>${e[key]}</span></button>`).join('')}`;
     if(e.attacks>0)html+=`<span class="bg3-resource attacks" title="Attacks remaining in your Attack action">⚔ ${e.attacks}</span>`;
     html+='</div><div class="bg3-casting-resources">';
@@ -77,18 +78,38 @@ export class CombatBar {
   }
   weapons(ctx,data){
     const type=data.weaponTab,index=data.weaponSet[type];
-    return `<section class="bg3-section bg3-weapons" data-section="weapons"><header><span>Weapons</span></header><div class="bg3-weapon-tabs"><button data-weapon-type="melee" class="${type==='melee'?'active':''}" title="Melee Loadouts">${icon('swords')}</button><button data-weapon-type="ranged" class="${type==='ranged'?'active':''}" title="Ranged Loadouts">${icon('bow')}</button></div><div class="bg3-weapon-slots">${data.weapons[type][index].map((id,hand)=>this.slot(ctx,id,{section:type,index:hand,loadout:index,weapon:true,hand,locked:data.locked})).join('')}</div><div class="bg3-loadouts">${[0,1].map(i=>`<button data-loadout="${i}" class="${index===i?'active':''}" title="Equip ${type} loadout ${i+1}">${i+1===1?'I':'II'}</button>`).join('')}<small>${data.weapons[type][index].some(Boolean)&&data.weapons[type][index].filter(Boolean).every(id=>ctx.actor.items.get(id)?.system.equipped)?'Equipped':'Stored'}</small></div></section>`;
+    const gear=data.weapons[type][index].map(id=>ctx.actor.items.get(id)).filter(isGear);
+    return `<section class="bg3-section bg3-weapons" data-section="weapons"><header><span>Weapons</span></header><div class="bg3-weapon-tabs"><button data-weapon-type="melee" class="${type==='melee'?'active':''}" title="Melee Loadouts">${icon('swords')}</button><button data-weapon-type="ranged" class="${type==='ranged'?'active':''}" title="Ranged Loadouts">${icon('bow')}</button></div><div class="bg3-weapon-slots">${data.weapons[type][index].map((id,hand)=>this.slot(ctx,id,{section:type,index:hand,loadout:index,weapon:true,hand,locked:data.locked})).join('')}</div><div class="bg3-loadouts">${[0,1].map(i=>`<button data-loadout="${i}" class="${index===i?'active':''}" title="Equip ${type} loadout ${i+1}">${i+1===1?'I':'II'}</button>`).join('')}<small>${gear.length&&gear.every(item=>item.system.equipped)?'Equipped':'Stored'}</small></div></section>`;
+  }
+  gridSlots(ctx,data,section,title,columns){
+    const slots=data.pages[data.page][section];
+    let html='';
+    for(let row=0;row<data.rows;row++)for(let column=0;column<columns;column++){
+      const index=row*SECTION_COLUMNS+column;
+      html+=this.slot(ctx,slots[index],{section,index,title,offscreen:column*44>=data.widths[section]});
+    }
+    return html;
   }
   section(ctx,data,section){
-    const width=data.widths[section],slots=data.pages[data.page][section];
-    return `<section class="bg3-section bg3-${section} ${width===0?'is-collapsed':''}" data-section="${section}" style="--section-width:${width}px"><header class="${section==='features'?'bg3-feature-headings':''}" draggable="${!data.locked}" data-section-drag="${section}">${section==='features'?'<span>Actions</span><span>Features</span>':`<span>${esc(sectionName(section,ctx))}</span>${isCustomSection(section)?`<span class="bg3-section-tools"><button type="button" data-edit-section="${section}" aria-label="Edit ${esc(sectionName(section,ctx))}" title="Edit Section Settings"><i class="fa-solid fa-pencil" inert></i></button><button type="button" data-hide-section="${section}" aria-label="Hide ${esc(sectionName(section,ctx))} on this character" title="Hide on This Character"><i class="fa-solid fa-eye-slash" inert></i></button></span>`:''}`}</header><div class="bg3-section-content">${section==='features'?`<div class="bg3-generics">${Object.entries(GENERICS).map(([id,a])=>`<button class="bg3-slot bg3-generic" data-generic="${id}" aria-label="${a.name}">${icon(id)}<span class="bg3-cost ${actionCost(ctx.actor,id)}"></span></button>`).join('')}</div>`:''}<div class="bg3-viewport" ${width===0?'inert':''}><div class="bg3-grid">${slots.map((id,index)=>this.slot(ctx,id,{section,index,locked:data.locked,offscreen:Math.floor(index/SECTION_COLUMNS)>=data.rows||(index%SECTION_COLUMNS)*44>=width})).join('')}</div></div></div><div class="bg3-section-rail"><div class="bg3-rail-controls"><button type="button" data-collapse-section="${section}" aria-label="Collapse ${esc(sectionName(section,ctx))}" title="Collapse ${esc(sectionName(section,ctx))} · Double-Click">◀</button><button type="button" data-expand-section="${section}" aria-label="Expand ${esc(sectionName(section,ctx))}" title="Fully Expand ${esc(sectionName(section,ctx))}">▶</button></div><div class="bg3-section-resize" data-resize="${section}" role="separator" tabindex="0" aria-label="Resize ${esc(sectionName(section,ctx))} Section" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="${MAX_SECTION_WIDTH}" aria-valuenow="${width}" title="Drag to Resize ${esc(sectionName(section,ctx))}"><span class="bg3-collapsed-title">${esc(sectionName(section,ctx))}</span></div></div></section>`;
+    const width=data.widths[section];
+    const title=sectionName(section,ctx);
+    return `<section class="bg3-section bg3-${section} ${width===0?'is-collapsed':''}" data-section="${section}" style="--section-width:${width}px"><header class="${section==='features'?'bg3-feature-headings':''}" draggable="${!data.locked}" data-section-drag="${section}">${section==='features'?'<span>Actions</span><span>Features</span>':`<span>${esc(title)}</span>${isCustomSection(section)?`<span class="bg3-section-tools"><button type="button" data-edit-section="${section}" aria-label="Edit ${esc(title)}" title="Edit Section Settings"><i class="fa-solid fa-pencil" inert></i></button><button type="button" data-hide-section="${section}" aria-label="Hide ${esc(title)} on this character" title="Hide on This Character"><i class="fa-solid fa-eye-slash" inert></i></button></span>`:''}`}</header><div class="bg3-section-content">${section==='features'?`<div class="bg3-generics">${Object.entries(GENERICS).map(([id,a])=>`<button class="bg3-slot bg3-generic" data-generic="${id}" aria-label="${a.name}">${icon(id)}<span class="bg3-cost ${actionCost(ctx.actor,id)}"></span></button>`).join('')}</div>`:''}<div class="bg3-viewport" ${width===0?'inert':''}><div class="bg3-grid">${this.gridSlots(ctx,data,section,title,Math.ceil(width/44))}</div></div></div><div class="bg3-section-rail"><div class="bg3-rail-controls"><button type="button" data-collapse-section="${section}" aria-label="Collapse ${esc(title)}" title="Collapse ${esc(title)} · Double-Click">◀</button><button type="button" data-expand-section="${section}" aria-label="Expand ${esc(title)}" title="Fully Expand ${esc(title)}">▶</button></div><div class="bg3-section-resize" data-resize="${section}" role="separator" tabindex="0" aria-label="Resize ${esc(title)} Section" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="${MAX_SECTION_WIDTH}" aria-valuenow="${width}" title="Drag to Resize ${esc(title)}"><span class="bg3-collapsed-title">${esc(title)}</span></div></div></section>`;
   }
-  slot(ctx,id,{section,index,loadout,weapon=false,hand=0,offscreen=false,locked=false}){
-    const item=ctx.actor.items.get(id),name=item?.name??(weapon?`${hand?'Off hand':'Main hand'} ${section}`:{features:'Slot a Feature',spells:'Slot a Spell',items:'Slot an Item'}[section]??`Slot into ${sectionName(section,ctx)}`);
-    const state=itemState(item,null,ctx.actor),badge=state.badge;
-    return `<div class="bg3-slot-wrap"><button tabindex="${offscreen?-1:0}" class="bg3-slot ${item?'filled':'empty'} ${state.unavailable?'is-unavailable':''}" data-slot="${section}:${index}" data-item="${esc(item?.id??'')}" ${weapon?`data-loadout-index="${loadout}"`:''} draggable="${!!item}" ${usableActivities(item).length>1?'aria-haspopup="dialog" aria-expanded="false"':''} aria-label="${esc(name)}">${item?`<img src="${esc(item.img)}" alt="">`:`<span class="bg3-empty-icon">${weapon?(hand?'Ⅱ':'Ⅰ'):'+'}</span>`}${badge?`<span class="bg3-uses">${esc(badge)}</span>`:''}${usableActivities(item).length>1?'<span class="bg3-activity-indicator" aria-hidden="true"><i class="fa-solid fa-angles-up"></i></span>':''}${state.quantity?`<span class="bg3-quantity">${esc(state.quantity)}</span>`:''}${item?.system?.level?`<span class="bg3-level">${item.system.level}</span>`:''}</button></div>`;
+  slot(ctx,id,{section,index,loadout,weapon=false,hand=0,offscreen=false,title}){
+    const attributes=`tabindex="${offscreen?-1:0}" data-slot="${section}:${index}" ${weapon?`data-loadout-index="${loadout}"`:''}`;
+    if(isMacro(id)){
+      const macro=macroSlot(id);
+      return `<div class="bg3-slot-wrap"><button ${attributes} class="bg3-slot filled ${macro.unavailable?'is-unavailable':''}" data-macro="${esc(id)}" draggable="true" aria-label="${esc(macro.name)} · Macro"><img src="${macro.image}" alt=""></button></div>`;
+    }
+    const item=id?ctx.actor.items.get(id):null;
+    if(!item){
+      const name=weapon?`${hand?'Off hand':'Main hand'} ${section}`:({features:'Slot a Feature',spells:'Slot a Spell',items:'Slot an Item'}[section]??`Slot into ${title??sectionName(section,ctx)}`);
+      return `<div class="bg3-slot-wrap"><button ${attributes} class="bg3-slot empty" data-item="" draggable="false" aria-label="${esc(name)}"><span class="bg3-empty-icon">${weapon?(hand?'Ⅱ':'Ⅰ'):'+'}</span></button></div>`;
+    }
+    const state=itemState(item,null,ctx.actor),multiple=usableActivities(item).length>1;
+    return `<div class="bg3-slot-wrap"><button ${attributes} class="bg3-slot filled ${state.unavailable?'is-unavailable':''}" data-item="${esc(item.id)}" draggable="true" ${multiple?'aria-haspopup="dialog" aria-expanded="false"':''} aria-label="${esc(item.name)}"><img src="${esc(item.img)}" alt="">${state.badge?`<span class="bg3-uses">${esc(state.badge)}</span>`:''}${multiple?'<span class="bg3-activity-indicator" aria-hidden="true"><i class="fa-solid fa-angles-up"></i></span>':''}${state.quantity?`<span class="bg3-quantity">${esc(state.quantity)}</span>`:''}${item.system?.level?`<span class="bg3-level">${item.system.level}</span>`:''}</button></div>`;
   }
-  bind(ctx,data){
+  bind(ctx,data,pools=classResources(ctx.actor)){
     const root=this.root;
     const run=fn=>async e=>{try{await fn(e);}catch(error){console.error(`${ID} |`,error);ui.notifications.error(error.message);}};
     const nameInput=root.querySelector('[data-token-name]');
@@ -99,13 +120,32 @@ export class CombatBar {
     root.querySelectorAll('[data-command]').forEach(b=>b.onclick=run(e=>this.command(b.dataset.command,ctx,data,e)));
     root.querySelectorAll('[data-generic]').forEach(b=>{b.onclick=run(()=>serial(`${ctx.token.uuid}:barUse`,()=>generic(ctx,b.dataset.generic)));this.hover(b,()=>this.genericTooltip(ctx,b.dataset.generic));});
     root.querySelectorAll('[data-slot]').forEach(b=>{
-      b.onclick=run(e=>{const [section,index]=b.dataset.slot.split(':');if(this.editor.active&&!['melee','ranged'].includes(section))return this.editor.toggle(ctx,{section,index:Number(index)});return b.dataset.item?this.useItem(ctx,ctx.actor.items.get(b.dataset.item),e):this.assign(ctx,b);});
+      b.onclick=run(e=>{const [section,index]=b.dataset.slot.split(':');if(this.editor.active&&!['melee','ranged'].includes(section))return this.editor.toggle(ctx,{section,index:Number(index)});if(b.dataset.macro)return runMacro(ctx,b.dataset.macro,e);return b.dataset.item?this.useItem(ctx,ctx.actor.items.get(b.dataset.item),e):this.assign(ctx,b);});
       b.oncontextmenu=run(e=>{e.preventDefault();const [section,index]=b.dataset.slot.split(':');if(this.editor.active&&!['melee','ranged'].includes(section))return this.editor.menuAt(ctx,{section,index:Number(index)},e);return this.assign(ctx,b);});
       if(b.dataset.item)this.hover(b,()=>this.itemTooltip(ctx,ctx.actor.items.get(b.dataset.item),false,null,this.editor.active&&!/^(melee|ranged):/.test(b.dataset.slot)));
+      if(b.dataset.macro)this.hover(b,()=>{
+        const macro=macroSlot(b.dataset.macro);
+        const hint=this.editor.active&&!/^(melee|ranged):/.test(b.dataset.slot)?'Click to select · Right-click for selection options':macro.hint;
+        return `<header><img src="${macro.image}" alt=""><h2>${esc(macro.name)}</h2><small>Macro</small></header><footer>${hint}</footer>`;
+      });
       b.ondragstart=e=>this.editor.startDrag(ctx,b,e);
       b.ondragover=e=>{e.preventDefault();b.classList.add('drop-target');};
       b.ondragleave=()=>b.classList.remove('drop-target');
-      b.ondrop=run(async e=>{e.preventDefault();e.stopPropagation();b.classList.remove('drop-target');if(await this.editor.drop(ctx,b,e))return;let drop;try{drop=JSON.parse(e.dataTransfer.getData('text/plain'));}catch{return;}if(drop.type!=='Item')return;const item=droppedItem(ctx,await fromUuid(drop.uuid));if(!item)throw new Error("Drag an item from this character's sheet.");await this.assignItem(ctx,b,item.id,drop.bg3);});
+      b.ondrop=run(async e=>{
+        e.preventDefault();e.stopPropagation();b.classList.remove('drop-target');
+        // Chromium clears the drag data store when the event handler yields.
+        const raw=e.dataTransfer.getData('text/plain');
+        if(await this.editor.drop(ctx,b,e))return;
+        let drop;try{drop=JSON.parse(raw);}catch{return;}
+        if(drop?.type==='Macro'){
+          const macro=await resolveMacro(drop.uuid);
+          return this.assignItem(ctx,b,macro.uuid);
+        }
+        if(drop?.type!=='Item'||!drop.uuid)return;
+        const item=droppedItem(ctx,await fromUuid(drop.uuid));
+        if(!item)throw new Error("Drag an item from this character's sheet.");
+        await this.assignItem(ctx,b,item.id);
+      });
     });
     root.querySelectorAll('[data-weapon-type]').forEach(b=>b.onclick=run(()=>editLayout(ctx,d=>{d.weaponTab=b.dataset.weaponType;})));
     root.querySelectorAll('[data-loadout]').forEach(b=>b.onclick=run(()=>editLayout(ctx,d=>equipLoadout(ctx,d,d.weaponTab,Number(b.dataset.loadout)))));
@@ -117,7 +157,7 @@ export class CombatBar {
     root.querySelectorAll('[data-economy]').forEach(b=>{b.onclick=run(()=>setEconomy(ctx,b.dataset.economy));b.oncontextmenu=run(e=>{e.preventDefault();return setEconomy(ctx,b.dataset.economy,true);});});
     root.querySelectorAll('[data-spell-slots]').forEach(b=>{b.onclick=run(()=>changeSpellSlots(ctx,b.dataset.spellSlots));b.oncontextmenu=run(e=>{e.preventDefault();return changeSpellSlots(ctx,b.dataset.spellSlots,true);});});
     root.querySelectorAll('[data-class-resource]').forEach(b=>{
-      const pool=classResources(ctx.actor)[Number(b.dataset.classResource)],item=ctx.actor.items.get(pool.itemId);
+      const pool=pools[Number(b.dataset.classResource)],item=ctx.actor.items.get(pool.itemId);
       if(item)this.hover(b,()=>this.itemTooltip(ctx,item,'class'));
       b.onclick=run(e=>item?this.useItem(ctx,item,e):this.changeClassResource(ctx,pool,-1));
       b.oncontextmenu=run(e=>{e.preventDefault();return item?item.sheet.render(true):this.changeClassResource(ctx,pool,1);});
@@ -130,7 +170,16 @@ export class CombatBar {
       grip.onpointerup=run(async()=>{grip.onpointermove=null;grip.onpointerup=null;await editLayout(ctx,d=>{d.offset=offset;});});
     };
   }
-  async assign(ctx,button){const [section,index]=(button.dataset.slot??button.dataset.assign).split(':');this.hideTooltip();const title={features:'Slot a Feature',spells:'Slot a Spell',items:'Slot an Item',melee:'Slot a Melee Weapon',ranged:'Slot a Ranged Weapon'}[section]??`Slot into ${sectionName(section,ctx)}`;const id=await pickItem(ctx,title,item=>matchesItem(item,section,Number(index)),{category:isCustomSection(section)?'all':['melee','ranged'].includes(section)?'items':section});if(id===undefined)return;await this.assignItem(ctx,button,id);}
+  async assign(ctx,button){
+    const [section,index]=(button.dataset.slot??button.dataset.assign).split(':');
+    this.hideTooltip();
+    const title={features:'Slot a Feature',spells:'Slot a Spell',items:'Slot an Item',melee:'Slot a Melee Weapon',ranged:'Slot a Ranged Weapon'}[section]??`Slot into ${sectionName(section,ctx)}`;
+    const category=isCustomSection(section)?'all':isLoadout(section)?'items':section;
+    const id=await pickItem(ctx,title,item=>matchesItem(item,section,Number(index)),{allowMacros:true,category});
+    if(id===undefined)return;
+    if(isMacro(id))await resolveMacro(id);
+    await this.assignItem(ctx,button,id);
+  }
   async setSectionWidth(ctx,key,width){
     await editLayout(ctx,d=>{if(Object.hasOwn(d.widths,key))d.widths[key]=Math.max(0,Math.min(MAX_SECTION_WIDTH,width));});
   }
@@ -145,7 +194,18 @@ export class CombatBar {
       if(e.button!==0)return;
       e.preventDefault();e.stopPropagation();this.activities.close();this.resizing=true;
       const root=this.root,bounds=root.getBoundingClientRect();
-      const scale=bounds.width/root.offsetWidth,start=e.clientX;
+      const scale=bounds.width/root.offsetWidth,start=e.clientX,order=visibleSectionOrder(data,ctx);
+      // Keep clipped columns out of normal redraws. Only the two grids that
+      // can grow during this gesture need full-width previews until release.
+      const neighbor=order.slice(order.indexOf(key)+1).find(id=>data.widths[id]>0);
+      const panels=[key,neighbor].filter(Boolean).map(id=>{
+        const element=root.querySelector(`[data-section="${id}"]`);
+        const grid=element.querySelector('.bg3-grid');
+        grid.innerHTML=this.gridSlots(ctx,data,id,sectionName(id,ctx),SECTION_COLUMNS);
+        this.editor.decorate(ctx,data,element);
+        return {id,element,viewport:element.querySelector('.bg3-viewport'),rail:element.querySelector('[data-resize]')};
+      });
+      this.editor.paint();
       let widths={...data.widths};
       root.style.left=`${bounds.left}px`;root.style.transformOrigin='bottom left';root.style.transform=`translateY(${data.offset.y}px) scale(${scale})`;
       root.classList.add('is-resizing');handle.setPointerCapture(e.pointerId);
@@ -155,14 +215,20 @@ export class CombatBar {
         if(handle.hasPointerCapture(e.pointerId))handle.releasePointerCapture(e.pointerId);
         document.removeEventListener('keydown',cancel);this.cancelResize=null;this.resizing=false;
         root.style.removeProperty('left');root.style.removeProperty('transform');root.style.removeProperty('transform-origin');root.classList.remove('is-resizing');
-        if(save)await editLayout(ctx,d=>{d.widths=widths;d.offset.x=data.offset.x+(width-bounds.width)/2;});
-        this.schedule();
+        try{if(save)await editLayout(ctx,d=>{d.widths=widths;d.offset.x=data.offset.x+(width-bounds.width)/2;});}
+        finally{this.schedule();}
       };
       const cancel=ev=>{if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();run(()=>finish(false))(ev);}};
       this.cancelResize=()=>run(()=>finish(false))({});document.addEventListener('keydown',cancel);
       handle.onpointermove=ev=>{
-        widths=resizeSections(data.widths,visibleSectionOrder(data,ctx),key,(ev.clientX-start)/scale);
-        for(const [section,value] of Object.entries(widths)){const element=root.querySelector(`[data-section="${section}"]`);element?.style.setProperty('--section-width',`${value}px`);element?.classList.toggle('is-collapsed',value===0);const viewport=element?.querySelector('.bg3-viewport');if(viewport)viewport.inert=value===0;root.querySelector(`[data-resize="${section}"]`)?.setAttribute('aria-valuenow',value);}
+        widths=resizeSections(data.widths,order,key,(ev.clientX-start)/scale);
+        for(const {id,element,viewport,rail} of panels){
+          const value=widths[id];
+          element.style.setProperty('--section-width',`${value}px`);
+          element.classList.toggle('is-collapsed',value===0);
+          viewport.inert=value===0;
+          rail.setAttribute('aria-valuenow',value);
+        }
         this.paintResources();
         this.effectsDock?.layout();
       };
@@ -170,13 +236,22 @@ export class CombatBar {
     };
   }
   async assignItem(ctx,button,id,source){
-    const [section,rawIndex]=(button.dataset.slot??button.dataset.assign).split(':'),index=Number(rawIndex),weapon=['melee','ranged'].includes(section),item=id?ctx.actor.items.get(id):null;
-    if(id&&!matchesItem(item,section,index))throw new Error(`That item does not fit a ${section} slot.`);
+    const [section,rawIndex]=(button.dataset.slot??button.dataset.assign).split(':'),index=Number(rawIndex);
+    const weapon=isLoadout(section),loadout=Number(button.dataset.loadoutIndex);
+    if(id&&!canDrop(ctx,id,section,index))throw new Error(`That item does not fit a ${section} slot.`);
     await editLayout(ctx,async d=>{
-      const destination=weapon?d.weapons[section][Number(button.dataset.loadoutIndex)]:d.pages[d.page][section];const previous=destination[index];
+      const destination=weapon?d.weapons[section][loadout]:d.pages[d.page][section];
+      const previous=destination[index];
+      if(source?.owner===ctx.document.uuid){
+        const [from,raw]=source.slot.split(':'),slot=Number(raw);
+        const src=isLoadout(from)?d.weapons[from][Number(source.loadout)]:d.pages[source.page]?.[from];
+        if(!src||src[slot]!==id)throw Error('The source slot changed. Try again.');
+        if(src===destination&&slot===index)return;
+        if(previous&&!canDrop(ctx,previous,from,slot))throw Error('The other icon does not fit the source slot. Choose an empty slot.');
+        src[slot]=previous;
+      }
       destination[index]=id;
-      if(source?.owner===ctx.document.uuid){const [ss,si]=source.slot.split(':'),src=['melee','ranged'].includes(ss)?d.weapons[ss][Number(source.loadout)]:d.pages[source.page]?.[ss];if(src&&!(src===destination&&Number(si)===index)&&(!previous||matchesItem(ctx.actor.items.get(previous),ss,Number(si))))src[Number(si)]=previous;}
-      if(weapon)await equipLoadout(ctx,d,section,Number(button.dataset.loadoutIndex));
+      if(weapon&&isGear(ctx.actor.items.get(id)))await equipLoadout(ctx,d,section,loadout);
     });
   }
   async useItem(ctx,item,event){

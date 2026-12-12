@@ -1,3 +1,4 @@
+import {addSheetOption} from './sheet.js';
 import {registerSightPreference} from './token-controls.js';
 import {ID,turnKey} from "./model.js";
 import {context,layout,editLayout,consume,canSpend,economy,isTurn,midiReactions,initializeSharedBars} from "./state.js";
@@ -46,6 +47,10 @@ Hooks.once('init',()=>{
   registerEffectSettings(refresh);
   registerSectionSettings(refresh);
   game.settings.register(ID,'outsideCombat',{name:'Show outside combat',hint:'GM setting for everyone: show the bar whenever an owned character token is selected. Applies immediately.',scope:'world',config:true,type:Boolean,default:false,requiresReload:false,onChange:refresh});
+  game.settings.register(ID,'allowAnySlot',{
+    name:'Allow Items in Any Slot', scope:'user', config:true, type:Boolean, default:false, requiresReload:false,
+    hint:'Drag items, spells, features, and weapons into any assignable slot. Click lists still show matching items. Macros always fit.'
+  });
   game.settings.register(ID,'scale',{name:'Bar scale',hint:'Your personal bar size. Applies immediately without reloading.',scope:'client',config:true,type:Number,range:{min:0.55,max:1.4,step:0.05},default:0.85,requiresReload:false,onChange:()=>bar?.applyScale()});
   game.settings.register(ID,'disableActionEnforcement',{name:'Disable Action Enforcement',hint:'Allow actions, bonus actions, reactions, and attacks even when the combat bar counters are spent. Counters still track use. Applies immediately.',scope:'world',config:true,type:Boolean,default:false,requiresReload:false});
   game.settings.register(ID,'trackSheetActions',{name:'Track actions used from character sheets',hint:'Also update action counters when a system activity is used outside the bar.',scope:'world',config:true,type:Boolean,default:true});
@@ -59,6 +64,10 @@ Hooks.once('ready',async()=>{
   try{await initializeSharedBars();}catch(error){console.error(`${ID} | shared bar migration`,error);ui.notifications.warn('Some saved bars could not be migrated. Their token layouts were kept.');}
   refresh();
 });
+Hooks.on('dnd5e.getItemContextOptions',(item,options)=>addSheetOption(item,options,bar?.ctx));
+for(const hook of ['createMacro','updateMacro','deleteMacro'])Hooks.on(hook,macro=>{
+  if(bar?.root?.isConnected && [...bar.root.querySelectorAll('[data-macro]')].some(b=>b.dataset.macro===macro.uuid))bar.schedule();
+});
 Hooks.on('canvasReady',refresh);
 Hooks.on('controlToken',(token,controlled)=>syncContext(undefined,controlled?context(token.document):undefined));
 for(const hook of ['createToken','deleteToken'])Hooks.on(hook,()=>syncContext());
@@ -67,7 +76,7 @@ for(const hook of ['updateActor','createItem','updateItem','deleteItem','createA
 for(const hook of ['createCombat','deleteCombat'])Hooks.on(hook,refreshCombat);
 for(const hook of ['updateCombatant','createCombatant','deleteCombatant'])Hooks.on(hook,combatant=>refreshCombat(combatant.parent));
 Hooks.on('updateUser',(user,changes)=>{
-  if(user.id===game.user.id&&Object.keys(changes).some(key=>['character','role','flags'].includes(key.split('.')[0])))refresh();
+  if(user.id===game.user.id&&Object.keys(changes).some(key=>['character','role'].includes(key.split('.')[0])||key.startsWith(`flags.${ID}.`)||key==='flags'&&Object.hasOwn(changes.flags??{},ID)))refresh();
 });
 Hooks.on('canvasTearDown',()=>bar?.setContext(null));
 Hooks.on('updateCombat',async(combat,changes)=>{
@@ -81,8 +90,14 @@ Hooks.on('updateCombat',async(combat,changes)=>{
 Hooks.on('deleteCombat',()=>cleanupEffects());
 // Movement can end a grapple without changing the HUD. Effect hooks render only
 // when cleanup actually changes an effect belonging to the displayed actor.
-Hooks.on('updateToken',(_token,changes)=>{if(movesToken(changes))return cleanupEffects();});
-Hooks.on('updateActor',()=>cleanupEffects());
+Hooks.on('updateToken',(token,changes)=>{if(movesToken(changes))return cleanupEffects(token);});
+Hooks.on('updateActor',(_actor,changes={})=>{
+  // Layout and counter writes cannot change a condition or expire a turn.
+  const keys=Object.keys(changes).filter(key=>key!=='_id');
+  if(keys.length&&keys.every(key=>key.startsWith(`flags.${ID}.`)||
+    (key==='flags'&&Object.keys(changes.flags??{}).every(id=>id===ID))))return;
+  return cleanupEffects();
+});
 Hooks.on('dnd5e.preUseActivity',(activity)=>{
   const ctx=activityContext(activity),cost=activityCost(activity);if(!ctx||!cost)return;
   if(cost==='reaction'&&midiReactions(ctx.actor))return;

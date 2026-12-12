@@ -10,13 +10,17 @@ In Foundry's **Install Module** dialog, paste this manifest URL:
 https://github.com/webmaster94/bg3-combat-bar/releases/latest/download/module.json
 ```
 
-Extract `bg3-combat-bar-0.1.20.zip` into your Foundry `Data/modules` directory, then enable **BG3 Combat Bar** in Module Management. On Forge, use **My Foundry → Summon Import Wizard** to import the ZIP, then enable it in the world.
+Extract `bg3-combat-bar-0.1.21.zip` into your Foundry `Data/modules` directory, then enable **BG3 Combat Bar** in Module Management. On Forge, use **My Foundry → Summon Import Wizard** to import the ZIP, then enable it in the world.
 
 The bar appears during combat for the selected owned PC or NPC. If nothing is selected, it follows the owned current combatant or the user's assigned character. The GM-controlled world setting **Show outside combat** allows everyone to prepare their bars before combat. **Bar scale** remains a personal client setting. Both settings apply when saved without a browser reload; changing scale updates the existing bar in place.
 
 For Foundry v13, use D&D5e **5.3.3**, the latest system release supported by v13 as of September 14, 2026. D&D5e 6 requires Foundry v14. The same module ZIP supports both Foundry generations. See [the official system compatibility list](https://foundryvtt.com/packages/dnd5e).
 
 ## Controls
+
+- Drag a Foundry macro from the Macro Directory to any assignable slot, including either hand in a loadout. You can also open the slot picker and search **Macros**. In Play mode, click to run the macro with the displayed actor, token, and chat speaker. The bar saves a reference to the macro and checks your permission when you run it. Shared bars do not grant access to private macros.
+- Enable **Allow Items in Any Slot** in your own BG3 Combat Bar settings to drag items, features, spells, and weapons between sections. This is off by default. The picker always opens on matching entries. Turning the setting off keeps existing assignments. Only weapons and shields participate in equipment changes. The fixed Actions and resource controls keep their dedicated functions.
+- Right-click an owned entry on the D&D character sheet and choose **Send to Combat Bar**. The bar looks for an empty visible slot outside named groups, starting on the current page and preferring the matching section before custom sections. It switches to the destination page. Weapons go to an available matching loadout without automatically changing equipment. If there is no room, the bar warns you and keeps all assignments.
 
 - Enter Build mode to select slots. Right-click a slot and choose **Assign Item…** to fill or replace it from the actor's matching items, or drop a sheet item onto it. Items from the represented actor's sheet are mapped to the selected creature's own copy; unrelated actors' items are rejected. Weapon slots keep their direct click/right-click picker in Build mode.
 - In Play mode, left-click an assigned item, spell, or feature to use it through D&D's activity workflow. Left-click an empty slot to assign, or right-click any slot to assign, replace, or clear it. Build mode provides multi-selection and the editing menu. Alt-click has no separate slot-assignment behavior.

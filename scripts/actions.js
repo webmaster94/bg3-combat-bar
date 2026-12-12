@@ -169,19 +169,27 @@ export function registerRequests() {
     catch(error){ui.notifications.warn(error.message);await message.update({content:`${message.content}<p>${esc(error.message)}</p>`});}
   });
 }
-export async function cleanupEffects() {
-  return serial(`${ID}:cleanup`,cleanupEffectsNow);
+export async function cleanupEffects(moved) {
+  if(!activeGM()||!globalThis.canvas?.ready)return;
+  return serial(`${ID}:cleanup`,()=>cleanupEffectsNow(moved));
 }
-async function cleanupEffectsNow() {
+async function cleanupEffectsNow(moved) {
   if(!activeGM()||!canvas.ready)return;
-  const actors=new Map([...game.actors,...canvas.tokens.placeables.map(t=>t.actor).filter(Boolean)].map(a=>[a.uuid,a]));
+  // Movement only affects grapples involving this token in its own scene.
+  // Combat and actor updates retain the full expiry sweep.
+  const tokens=moved?.parent?.tokens ?? canvas.tokens.placeables;
+  const actors=new Map();
+  if(!moved)for(const actor of game.actors)actors.set(actor.uuid,actor);
+  for(const token of tokens)if(token.actor)actors.set(token.actor.uuid,token.actor);
   for(const actor of actors.values()) {
     const remove=[];
     for(const e of actor.effects) {
       const kind=e.getFlag(ID,"kind");
-      if(["dash","disengage"].includes(kind)&&e.getFlag(ID,"turn")!==turnKey(game.combat))remove.push(e.id);
+      if(!moved&&["dash","disengage"].includes(kind)&&e.getFlag(ID,"turn")!==turnKey(game.combat))remove.push(e.id);
       if(kind==="grapple") {
-        const source=await fromUuid(e.getFlag(ID,"source")),target=await fromUuid(e.getFlag(ID,"target"));
+        const sourceId=e.getFlag(ID,"source"),targetId=e.getFlag(ID,"target");
+        if(moved && moved.uuid!==sourceId && moved.uuid!==targetId)continue;
+        const source=await fromUuid(sourceId),target=await fromUuid(targetId);
         if(!source?.actor||!target?.actor||source.actor.statuses.has("incapacitated")||(source.parent.id===canvas.scene.id && (distance(source,target)>feet(5)+0.01||Math.abs(source.elevation-target.elevation)>feet(5))))remove.push(e.id);
       }
     }

@@ -1,3 +1,11 @@
+## 0.1.21 macros, flexible drops, sheet shortcuts, and rendering
+
+110 automated tests passed with concurrency capped at four. New coverage includes macro storage, permission checks and execution context, slot swaps and grouped moves, per-user drop restrictions, sheet routing for linked actors and custom token bars, reserved and clipped slots, and refresh and effect cleanup scope.
+
+Local UI checks used an isolated copy of the test world on Foundry 14.369 and D&D 6.0.6. Dropped a script macro onto Features, ran it with the displayed actor, token, speaker, and click event, and dragged it to Spells. With unrestricted drops enabled a trinket could be put into Features, while the picker still listed only features and provided a separate searchable Macros tab. The native inventory context menu sent a trinket to a free slot. Dragging a divider exposed new interactive slots. Collapse and full expansion also passed.
+
+In headless Chromium with software rendering, the two-row Monk / Wizard bar with five grids and ten occupied slots rendered 50 slot buttons, down from 362 in 0.1.20. Each timing measured a synchronous bar render followed by a layout read, discarding five warmups and taking the median of 23 samples. Median time went from 98.9 ms to 12.6 ms. This local comparison excludes asynchronous effect enrichment and does not predict campaign frame rates.
+
 ## 0.1.19 shared bars for unlinked creatures, October 10, 2026
 
 Unlinked tokens now read and edit a layout on their represented Actor by default. Build mode exposes Customize This Token / Use Shared Bar with a Shared/Custom indicator. A custom bar stores an independent token snapshot, including section preferences; returning to shared retains the saved override. Legacy token bars seed only an empty actor template and remain available as overrides.

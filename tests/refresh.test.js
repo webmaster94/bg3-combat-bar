@@ -136,6 +136,37 @@ test('movement still cleans up a grapple and only the resulting effect change re
   other.x=500;await emit('updateToken',other,{x:500});flush();assert.equal(render.mock.callCount(),1);
 });
 
+test('movement and bar-only writes avoid world-wide cleanup and unrelated grapple resolution',async t=>{
+  const {token,actor,emit}=await setup(t);
+  game.users.activeGM=game.user;
+  const scan=t.mock.fn(()=>[][Symbol.iterator]());
+  game.actors={[Symbol.iterator]:scan};
+  const resolve=globalThis.fromUuid=t.mock.fn();
+  actor.effects=[{getFlag:(_,key)=>({kind:'grapple',source:'other',target:'other-target'})[key]}];
+  await emit('updateToken',token,{x:200});
+  await emit('updateActor',actor,{flags:{[ID]:{layout:{}}}});
+  await emit('updateActor',actor,{[`flags.${ID}.economy`]:{}});
+  assert.equal(scan.mock.callCount(),0);
+  assert.equal(resolve.mock.callCount(),0);
+  actor.effects=[];
+  await emit('updateActor',actor,{system:{attributes:{hp:{value:1}}}});
+  assert.equal(scan.mock.callCount(),1);
+});
+
+test('macro hooks and user flag updates only redraw relevant bars',async t=>{
+  const {bar,emit,render,flush}=await setup(t);
+  bar.root={isConnected:true,querySelectorAll:()=>[{dataset:{macro:'Macro.known'}}]};
+  await emit('updateUser',game.user,{flags:{anotherModule:{option:true}}});
+  await emit('updateMacro',{uuid:'Macro.other'});
+  flush();assert.equal(render.mock.callCount(),0);
+  for(const hook of ['createMacro','updateMacro','deleteMacro']){
+    await emit(hook,{uuid:'Macro.known'});flush();
+  }
+  assert.equal(render.mock.callCount(),3);
+  await emit('updateUser',game.user,{flags:{[ID]:{sections:[]}}});flush();
+  assert.equal(render.mock.callCount(),4);
+});
+
 test('native activity and rest completion refresh only the displayed actor',async t=>{
   const {actor,token,other,otherActor,emit,flush,render}=await setup(t);
   actor.getActiveTokens=()=>[token];otherActor.getActiveTokens=()=>[other];
